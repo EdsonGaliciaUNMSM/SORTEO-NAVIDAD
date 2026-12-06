@@ -1,0 +1,223 @@
+{
+  "entities": {
+    "Room": {
+      "title": "Room",
+      "description": "Shared Secret Santa room synchronizing turn state and household devices in real time.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Room display name (AMIGO SECRETO FAMILIAR 2026).",
+          "minLength": 3,
+          "maxLength": 60
+        },
+        "accessCode": {
+          "type": "string",
+          "description": "Shareable access code for the second household.",
+          "minLength": 6,
+          "maxLength": 20,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "organizerUid": {
+          "type": "string",
+          "description": "Firebase UID of the room creator with permission to start the draw.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "casa1Uid": {
+          "type": "string",
+          "description": "Firebase UID claimed by Casa 1 shared phone, or empty string if unclaimed.",
+          "maxLength": 128
+        },
+        "casaKalushaUid": {
+          "type": "string",
+          "description": "Firebase UID claimed by Casa Kalusha shared phone, or empty string if unclaimed.",
+          "maxLength": 128
+        },
+        "casa1Online": {
+          "type": "boolean",
+          "description": "Whether Casa 1 device is currently connected."
+        },
+        "casaKalushaOnline": {
+          "type": "boolean",
+          "description": "Whether Casa Kalusha device is currently connected."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["waiting", "active", "finished"],
+          "description": "Lifecycle status of the Secret Santa draw."
+        },
+        "turnPhase": {
+          "type": "string",
+          "enum": ["idle", "turn_ready", "revealed", "completed"],
+          "description": "Sub-phase of the current turn."
+        },
+        "drawLocked": {
+          "type": "boolean",
+          "description": "True once the server draw has been generated and permanently locked."
+        },
+        "drawNonce": {
+          "type": "string",
+          "description": "Server-generated cryptographic nonce binding sealed assignments to this draw.",
+          "maxLength": 64
+        },
+        "turnOrder": {
+          "type": "array",
+          "description": "Randomized interleaved sequence of the 8 participant IDs."
+        },
+        "currentTurnIndex": {
+          "type": "integer",
+          "description": "Zero-based index of the current active turn (0 to 8)."
+        },
+        "completedIds": {
+          "type": "array",
+          "description": "Ordered list of participant IDs whose turns are completed."
+        },
+        "activeRevealUid": {
+          "type": "string",
+          "description": "UID currently viewing a revealed assignment, or empty string when hidden.",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the room was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest room mutation."
+        }
+      },
+      "required": [
+        "name",
+        "accessCode",
+        "organizerUid",
+        "casa1Uid",
+        "casaKalushaUid",
+        "casa1Online",
+        "casaKalushaOnline",
+        "status",
+        "turnPhase",
+        "drawLocked",
+        "drawNonce",
+        "turnOrder",
+        "currentTurnIndex",
+        "completedIds",
+        "activeRevealUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoomCode": {
+      "title": "RoomCode",
+      "description": "Lookup index mapping a shareable room access code to its room ID.",
+      "type": "object",
+      "properties": {
+        "accessCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 20,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "roomId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "organizerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["accessCode", "roomId", "organizerUid", "createdAt"]
+    },
+    "SealedAssignment": {
+      "title": "SealedAssignment",
+      "description": "Server-encrypted Secret Santa assignment isolated per household and locked after a single reveal.",
+      "type": "object",
+      "properties": {
+        "participantId": {
+          "type": "string",
+          "enum": ["raul", "tania", "leslie", "edson", "mirena", "josef", "reynali", "iker"]
+        },
+        "houseId": {
+          "type": "string",
+          "enum": ["casa1", "kalusha"]
+        },
+        "ciphertext": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 512
+        },
+        "iv": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64
+        },
+        "authTag": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64
+        },
+        "drawNonce": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 64
+        },
+        "signature": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 128
+        },
+        "revealedOnce": {
+          "type": "boolean"
+        },
+        "completed": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "participantId",
+        "houseId",
+        "ciphertext",
+        "iv",
+        "authTag",
+        "drawNonce",
+        "signature",
+        "revealedOnce",
+        "completed",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/Room" },
+      "description": "Shared room state, house device ownership, and synchronized turn order."
+    },
+    "/roomCodes/{accessCode}": {
+      "schema": { "$ref": "#/entities/RoomCode" },
+      "description": "Direct get-only lookup from shareable access code to roomId."
+    },
+    "/rooms/{roomId}/sealedAssignments/{participantId}": {
+      "schema": { "$ref": "#/entities/SealedAssignment" },
+      "description": "Encrypted per-participant Secret Santa match readable only by the participant's own house."
+    }
+  }
+}

@@ -1,0 +1,346 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Global Helpers
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidAccessCode(code) {
+      return code is string && code.size() >= 6 && code.size() <= 20 && code.matches('^[A-Z0-9\\-]+$');
+    }
+
+    function isValidParticipantId(pid) {
+      return pid in ['raul', 'tania', 'leslie', 'edson', 'mirena', 'josef', 'reynali', 'iker'];
+    }
+
+    function houseForParticipant(pid) {
+      return pid in ['raul', 'tania', 'leslie', 'edson', 'mirena'] ? 'casa1' : 'kalusha';
+    }
+
+    function isValidRoom(data) {
+      return data.keys().hasAll([
+          'name', 'accessCode', 'organizerUid', 'casa1Uid', 'casaKalushaUid',
+          'casa1Online', 'casaKalushaOnline', 'status', 'turnPhase', 'drawLocked',
+          'drawNonce', 'turnOrder', 'currentTurnIndex', 'completedIds',
+          'activeRevealUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'name', 'accessCode', 'organizerUid', 'casa1Uid', 'casaKalushaUid',
+          'casa1Online', 'casaKalushaOnline', 'status', 'turnPhase', 'drawLocked',
+          'drawNonce', 'turnOrder', 'currentTurnIndex', 'completedIds',
+          'activeRevealUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.name is string && data.name.size() >= 3 && data.name.size() <= 60 &&
+        isValidAccessCode(data.accessCode) &&
+        data.organizerUid is string && data.organizerUid.size() >= 1 && data.organizerUid.size() <= 128 &&
+        data.casa1Uid is string && data.casa1Uid.size() <= 128 &&
+        data.casaKalushaUid is string && data.casaKalushaUid.size() <= 128 &&
+        data.casa1Online is bool &&
+        data.casaKalushaOnline is bool &&
+        data.status in ['waiting', 'active', 'finished'] &&
+        data.turnPhase in ['idle', 'turn_ready', 'revealed', 'completed'] &&
+        data.drawLocked is bool &&
+        data.drawNonce is string && data.drawNonce.size() <= 64 &&
+        data.turnOrder is list && data.turnOrder.size() <= 8 &&
+        (data.turnOrder.size() == 0 || isValidParticipantId(data.turnOrder[0])) &&
+        data.currentTurnIndex is int && data.currentTurnIndex >= 0 && data.currentTurnIndex <= 8 &&
+        data.completedIds is list && data.completedIds.size() <= 8 &&
+        (data.completedIds.size() == 0 || isValidParticipantId(data.completedIds[0])) &&
+        data.activeRevealUid is string && data.activeRevealUid.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRoomCode(data) {
+      return data.keys().hasAll(['accessCode', 'roomId', 'organizerUid', 'createdAt']) &&
+        data.keys().hasOnly(['accessCode', 'roomId', 'organizerUid', 'createdAt']) &&
+        isValidAccessCode(data.accessCode) &&
+        isValidId(data.roomId) &&
+        data.organizerUid is string && data.organizerUid.size() >= 1 && data.organizerUid.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSealedAssignment(data) {
+      return data.keys().hasAll([
+          'participantId', 'houseId', 'ciphertext', 'iv', 'authTag',
+          'drawNonce', 'signature', 'revealedOnce', 'completed', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'participantId', 'houseId', 'ciphertext', 'iv', 'authTag',
+          'drawNonce', 'signature', 'revealedOnce', 'completed', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidParticipantId(data.participantId) &&
+        data.houseId in ['casa1', 'kalusha'] &&
+        data.houseId == houseForParticipant(data.participantId) &&
+        data.ciphertext is string && data.ciphertext.size() >= 8 && data.ciphertext.size() <= 512 &&
+        data.iv is string && data.iv.size() >= 8 && data.iv.size() <= 64 &&
+        data.authTag is string && data.authTag.size() >= 8 && data.authTag.size() <= 64 &&
+        data.drawNonce is string && data.drawNonce.size() >= 8 && data.drawNonce.size() <= 64 &&
+        data.signature is string && data.signature.size() >= 32 && data.signature.size() <= 128 &&
+        data.revealedOnce is bool &&
+        data.completed is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Startup connection check document
+    match /test/{docId} {
+      allow get: if isSignedIn() && docId == 'connection';
+      allow list, write: if false;
+    }
+
+    // Room Code direct lookup (no listing allowed)
+    match /roomCodes/{accessCode} {
+      allow get: if isSignedIn() && isValidAccessCode(accessCode);
+      allow list: if false;
+      allow create: if isSignedIn() &&
+        isValidAccessCode(accessCode) &&
+        isValidRoomCode(incoming()) &&
+        incoming().accessCode == accessCode &&
+        incoming().organizerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/rooms/$(incoming().roomId)) &&
+        getAfter(/databases/$(database)/documents/rooms/$(incoming().roomId)).data.accessCode == accessCode;
+      allow update, delete: if false;
+    }
+
+    // Rooms collection (no listing allowed; direct get via known roomId)
+    match /rooms/{roomId} {
+      allow get: if isSignedIn() && isValidId(roomId);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+        isValidId(roomId) &&
+        isValidRoom(incoming()) &&
+        incoming().organizerUid == request.auth.uid &&
+        incoming().status == 'waiting' &&
+        incoming().turnPhase == 'idle' &&
+        incoming().drawLocked == false &&
+        incoming().drawNonce == '' &&
+        incoming().turnOrder.size() == 0 &&
+        incoming().currentTurnIndex == 0 &&
+        incoming().completedIds.size() == 0 &&
+        incoming().activeRevealUid == '' &&
+        (incoming().casa1Uid == '' || incoming().casa1Uid == request.auth.uid) &&
+        (incoming().casaKalushaUid == '' || incoming().casaKalushaUid == request.auth.uid) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/roomCodes/$(incoming().accessCode));
+
+      allow update: if isSignedIn() &&
+        isValidId(roomId) &&
+        isValidRoom(incoming()) &&
+        existing().status != 'finished' &&
+        incoming().organizerUid == existing().organizerUid &&
+        incoming().name == existing().name &&
+        incoming().accessCode == existing().accessCode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action 1A: Claim Casa 1 slot
+          (
+            existing().status == 'waiting' &&
+            existing().casa1Uid == '' &&
+            incoming().casa1Uid == request.auth.uid &&
+            incoming().casa1Online == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['casa1Uid', 'casa1Online', 'updatedAt'])
+          ) ||
+          // Action 1B: Claim Casa Kalusha slot
+          (
+            existing().status == 'waiting' &&
+            existing().casaKalushaUid == '' &&
+            incoming().casaKalushaUid == request.auth.uid &&
+            incoming().casaKalushaOnline == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['casaKalushaUid', 'casaKalushaOnline', 'updatedAt'])
+          ) ||
+          // Action 1C: Release own Casa 1 slot while waiting (if wrong house chosen)
+          (
+            existing().status == 'waiting' &&
+            existing().drawLocked == false &&
+            existing().casa1Uid == request.auth.uid &&
+            incoming().casa1Uid == '' &&
+            incoming().casa1Online == false &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['casa1Uid', 'casa1Online', 'updatedAt'])
+          ) ||
+          // Action 1D: Release own Casa Kalusha slot while waiting (if wrong house chosen)
+          (
+            existing().status == 'waiting' &&
+            existing().drawLocked == false &&
+            existing().casaKalushaUid == request.auth.uid &&
+            incoming().casaKalushaUid == '' &&
+            incoming().casaKalushaOnline == false &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['casaKalushaUid', 'casaKalushaOnline', 'updatedAt'])
+          ) ||
+          // Action 2A: Casa 1 online presence heartbeat
+          (
+            existing().casa1Uid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['casa1Online', 'updatedAt'])
+          ) ||
+          // Action 2B: Casa Kalusha online presence heartbeat
+          (
+            existing().casaKalushaUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['casaKalushaOnline', 'updatedAt'])
+          ) ||
+          // Action 3: Organizer locks and starts the draw atomically
+          (
+            existing().organizerUid == request.auth.uid &&
+            existing().status == 'waiting' &&
+            existing().drawLocked == false &&
+            existing().casa1Uid != '' &&
+            existing().casaKalushaUid != '' &&
+            incoming().drawLocked == true &&
+            incoming().status == 'active' &&
+            incoming().turnPhase == 'turn_ready' &&
+            incoming().drawNonce.size() >= 8 &&
+            incoming().turnOrder.size() == 8 &&
+            incoming().currentTurnIndex == 0 &&
+            incoming().completedIds.size() == 0 &&
+            incoming().activeRevealUid == '' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'drawLocked', 'status', 'turnPhase', 'drawNonce', 'turnOrder',
+              'currentTurnIndex', 'completedIds', 'activeRevealUid', 'updatedAt'
+            ])
+          ) ||
+          // Action 4: Current active house reveals current participant's assignment atomically
+          (
+            existing().status == 'active' &&
+            existing().drawLocked == true &&
+            existing().turnPhase == 'turn_ready' &&
+            existing().activeRevealUid == '' &&
+            existing().currentTurnIndex >= 0 &&
+            existing().currentTurnIndex < 8 &&
+            (
+              (houseForParticipant(existing().turnOrder[existing().currentTurnIndex]) == 'casa1' && existing().casa1Uid == request.auth.uid) ||
+              (houseForParticipant(existing().turnOrder[existing().currentTurnIndex]) == 'kalusha' && existing().casaKalushaUid == request.auth.uid)
+            ) &&
+            incoming().activeRevealUid == request.auth.uid &&
+            incoming().turnPhase == 'revealed' &&
+            getAfter(/databases/$(database)/documents/rooms/$(roomId)/sealedAssignments/$(existing().turnOrder[existing().currentTurnIndex])).data.revealedOnce == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['activeRevealUid', 'turnPhase', 'updatedAt'])
+          ) ||
+          // Action 5: Revealing house hides result and advances turn atomically
+          (
+            existing().status == 'active' &&
+            existing().drawLocked == true &&
+            existing().turnPhase == 'revealed' &&
+            existing().activeRevealUid == request.auth.uid &&
+            existing().currentTurnIndex >= 0 &&
+            existing().currentTurnIndex < 8 &&
+            incoming().activeRevealUid == '' &&
+            incoming().completedIds.size() == existing().completedIds.size() + 1 &&
+            (
+              (
+                existing().currentTurnIndex < 7 &&
+                incoming().currentTurnIndex == existing().currentTurnIndex + 1 &&
+                incoming().status == 'active' &&
+                incoming().turnPhase == 'turn_ready'
+              ) ||
+              (
+                existing().currentTurnIndex == 7 &&
+                incoming().currentTurnIndex == 8 &&
+                incoming().status == 'finished' &&
+                incoming().turnPhase == 'completed'
+              )
+            ) &&
+            getAfter(/databases/$(database)/documents/rooms/$(roomId)/sealedAssignments/$(existing().turnOrder[existing().currentTurnIndex])).data.completed == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'activeRevealUid', 'turnPhase', 'currentTurnIndex', 'completedIds', 'status', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if false;
+
+      // Sealed Assignments Subcollection (Per-House Isolated, No Listing)
+      match /sealedAssignments/{participantId} {
+        allow get: if isSignedIn() &&
+          isValidId(roomId) &&
+          isValidParticipantId(participantId) &&
+          (
+            (existing().houseId == 'casa1' && get(/databases/$(database)/documents/rooms/$(roomId)).data.casa1Uid == request.auth.uid) ||
+            (existing().houseId == 'kalusha' && get(/databases/$(database)/documents/rooms/$(roomId)).data.casaKalushaUid == request.auth.uid)
+          );
+
+        allow list: if false;
+
+        allow create: if isSignedIn() &&
+          isValidId(roomId) &&
+          isValidParticipantId(participantId) &&
+          isValidSealedAssignment(incoming()) &&
+          incoming().participantId == participantId &&
+          incoming().revealedOnce == false &&
+          incoming().completed == false &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          get(/databases/$(database)/documents/rooms/$(roomId)).data.organizerUid == request.auth.uid &&
+          get(/databases/$(database)/documents/rooms/$(roomId)).data.drawLocked == false &&
+          getAfter(/databases/$(database)/documents/rooms/$(roomId)).data.drawLocked == true &&
+          incoming().drawNonce == getAfter(/databases/$(database)/documents/rooms/$(roomId)).data.drawNonce;
+
+        allow update: if isSignedIn() &&
+          isValidId(roomId) &&
+          isValidParticipantId(participantId) &&
+          isValidSealedAssignment(incoming()) &&
+          incoming().participantId == existing().participantId &&
+          incoming().houseId == existing().houseId &&
+          incoming().ciphertext == existing().ciphertext &&
+          incoming().iv == existing().iv &&
+          incoming().authTag == existing().authTag &&
+          incoming().drawNonce == existing().drawNonce &&
+          incoming().signature == existing().signature &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          get(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'active' &&
+          get(/databases/$(database)/documents/rooms/$(roomId)).data.turnOrder[get(/databases/$(database)/documents/rooms/$(roomId)).data.currentTurnIndex] == participantId &&
+          (
+            (existing().houseId == 'casa1' && get(/databases/$(database)/documents/rooms/$(roomId)).data.casa1Uid == request.auth.uid) ||
+            (existing().houseId == 'kalusha' && get(/databases/$(database)/documents/rooms/$(roomId)).data.casaKalushaUid == request.auth.uid)
+          ) &&
+          (
+            // Reveal once (false -> true) atomically with room.turnPhase == 'revealed'
+            (
+              existing().revealedOnce == false &&
+              incoming().revealedOnce == true &&
+              existing().completed == false &&
+              incoming().completed == false &&
+              get(/databases/$(database)/documents/rooms/$(roomId)).data.turnPhase == 'turn_ready' &&
+              getAfter(/databases/$(database)/documents/rooms/$(roomId)).data.turnPhase == 'revealed' &&
+              getAfter(/databases/$(database)/documents/rooms/$(roomId)).data.activeRevealUid == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['revealedOnce', 'updatedAt'])
+            ) ||
+            // Complete once (false -> true) atomically with room.activeRevealUid cleared
+            (
+              existing().revealedOnce == true &&
+              incoming().revealedOnce == true &&
+              existing().completed == false &&
+              incoming().completed == true &&
+              get(/databases/$(database)/documents/rooms/$(roomId)).data.turnPhase == 'revealed' &&
+              get(/databases/$(database)/documents/rooms/$(roomId)).data.activeRevealUid == request.auth.uid &&
+              getAfter(/databases/$(database)/documents/rooms/$(roomId)).data.activeRevealUid == '' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'updatedAt'])
+            )
+          );
+
+        allow delete: if false;
+      }
+    }
+  }
+}

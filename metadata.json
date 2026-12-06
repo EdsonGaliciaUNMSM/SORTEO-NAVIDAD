@@ -1,0 +1,6 @@
+{
+  "name": "AMIGO SECRETO FAMILIAR 2026",
+  "description": "Sorteo familiar de Amigo Secreto 2026 en tiempo real entre Casa 1 y Casa Kalusha con sincronización segura en Firebase.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
