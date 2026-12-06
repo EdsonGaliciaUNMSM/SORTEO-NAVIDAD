@@ -2,12 +2,12 @@
 
 ## 1. Data Invariants
 1. A room (`Room`) cannot be created unless `organizerUid == request.auth.uid`, `status == 'waiting'`, `drawLocked == false`, and `createdAt == request.time`.
-2. Each household slot (`casa1Uid`, `casaKalushaUid`) can only be claimed by an authenticated user when currently empty (`""`), and cannot be overwritten once claimed.
-3. Only the room's `organizerUid` can lock the draw (`drawLocked: false -> true`) and start the game (`status: 'waiting' -> 'active'`), and only after both houses have joined.
+2. Casa 1 allows 1 device (`casa1Uid`) and Casa Kalusha allows up to 2 distinct devices (`casaKalushaUid`, `casaKalushaUid2`); slots can only be claimed when empty (`""`) and cannot be overwritten once claimed, while Casa Kalusha's 2nd slot can be claimed anytime before `status == 'finished'`.
+3. Only the room's `organizerUid` can lock the draw (`drawLocked: false -> true`) and start the game (`status: 'waiting' -> 'active'`), once `casa1Uid` and at least one Casa Kalusha slot (`casaKalushaUid` or `casaKalushaUid2`) are connected.
 4. Once `drawLocked == true`, `turnOrder`, `drawNonce`, `organizerUid`, and `drawLocked` are permanently immutable.
-5. `SealedAssignment` documents cannot be listed (`allow list: if false`) and can only be read (`get`) by the UID matching that participant's `houseId` (`casa1Uid` or `casaKalushaUid`).
+5. `SealedAssignment` documents cannot be listed (`allow list: if false`) and can only be read (`get`) by the UID matching that participant's `houseId` (`casa1Uid` for `casa1`, or `casaKalushaUid`/`casaKalushaUid2` for `kalusha`).
 6. A `SealedAssignment` cannot be created outside an atomic batch that simultaneously transitions the parent room to `drawLocked: true`.
-7. `revealedOnce` and `completed` are strict one-way latches (`false -> true`) gated to the active turn participant (`room.turnOrder[room.currentTurnIndex] == participantId`) and synchronized atomically with `/rooms/{roomId}` via `getAfter(...)`.
+7. `revealedOnce` and `completed` are strict one-way latches (`false -> true`) gated to the active turn participant (`room.turnOrder[room.currentTurnIndex] == participantId`), locked to the single `activeRevealUid` that opened the turn, and synchronized atomically with `/rooms/{roomId}` via `getAfter(...)`.
 8. Once `room.status == 'finished'`, all mutations to the room and its sealed assignments are permanently blocked.
 
 ## 2. The "Dirty Dozen" Adversarial Payloads

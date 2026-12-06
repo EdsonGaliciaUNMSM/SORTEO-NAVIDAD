@@ -31,7 +31,12 @@
         },
         "casaKalushaUid": {
           "type": "string",
-          "description": "Firebase UID claimed by Casa Kalusha shared phone, or empty string if unclaimed.",
+          "description": "Firebase UID claimed by Casa Kalusha primary shared phone, or empty string if unclaimed.",
+          "maxLength": 128
+        },
+        "casaKalushaUid2": {
+          "type": "string",
+          "description": "Firebase UID claimed by Casa Kalusha second shared phone, or empty string if unclaimed.",
           "maxLength": 128
         },
         "casa1Online": {
@@ -40,7 +45,11 @@
         },
         "casaKalushaOnline": {
           "type": "boolean",
-          "description": "Whether Casa Kalusha device is currently connected."
+          "description": "Whether Casa Kalusha primary device is currently connected."
+        },
+        "casaKalushaOnline2": {
+          "type": "boolean",
+          "description": "Whether Casa Kalusha second device is currently connected."
         },
         "status": {
           "type": "string",
@@ -95,8 +104,10 @@
         "organizerUid",
         "casa1Uid",
         "casaKalushaUid",
+        "casaKalushaUid2",
         "casa1Online",
         "casaKalushaOnline",
+        "casaKalushaOnline2",
         "status",
         "turnPhase",
         "drawLocked",

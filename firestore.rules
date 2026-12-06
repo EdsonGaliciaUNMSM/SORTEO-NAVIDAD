@@ -35,17 +35,21 @@ service cloud.firestore {
       return pid in ['raul', 'tania', 'leslie', 'edson', 'mirena'] ? 'casa1' : 'kalusha';
     }
 
+    function isCasaKalusha(roomData, uid) {
+      return roomData.casaKalushaUid == uid || roomData.casaKalushaUid2 == uid;
+    }
+
     function isValidRoom(data) {
       return data.keys().hasAll([
-          'name', 'accessCode', 'organizerUid', 'casa1Uid', 'casaKalushaUid',
-          'casa1Online', 'casaKalushaOnline', 'status', 'turnPhase', 'drawLocked',
-          'drawNonce', 'turnOrder', 'currentTurnIndex', 'completedIds',
+          'name', 'accessCode', 'organizerUid', 'casa1Uid', 'casaKalushaUid', 'casaKalushaUid2',
+          'casa1Online', 'casaKalushaOnline', 'casaKalushaOnline2', 'status', 'turnPhase',
+          'drawLocked', 'drawNonce', 'turnOrder', 'currentTurnIndex', 'completedIds',
           'activeRevealUid', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'name', 'accessCode', 'organizerUid', 'casa1Uid', 'casaKalushaUid',
-          'casa1Online', 'casaKalushaOnline', 'status', 'turnPhase', 'drawLocked',
-          'drawNonce', 'turnOrder', 'currentTurnIndex', 'completedIds',
+          'name', 'accessCode', 'organizerUid', 'casa1Uid', 'casaKalushaUid', 'casaKalushaUid2',
+          'casa1Online', 'casaKalushaOnline', 'casaKalushaOnline2', 'status', 'turnPhase',
+          'drawLocked', 'drawNonce', 'turnOrder', 'currentTurnIndex', 'completedIds',
           'activeRevealUid', 'createdAt', 'updatedAt'
         ]) &&
         data.name is string && data.name.size() >= 3 && data.name.size() <= 60 &&
@@ -53,8 +57,10 @@ service cloud.firestore {
         data.organizerUid is string && data.organizerUid.size() >= 1 && data.organizerUid.size() <= 128 &&
         data.casa1Uid is string && data.casa1Uid.size() <= 128 &&
         data.casaKalushaUid is string && data.casaKalushaUid.size() <= 128 &&
+        data.casaKalushaUid2 is string && data.casaKalushaUid2.size() <= 128 &&
         data.casa1Online is bool &&
         data.casaKalushaOnline is bool &&
+        data.casaKalushaOnline2 is bool &&
         data.status in ['waiting', 'active', 'finished'] &&
         data.turnPhase in ['idle', 'turn_ready', 'revealed', 'completed'] &&
         data.drawLocked is bool &&
@@ -141,6 +147,8 @@ service cloud.firestore {
         incoming().activeRevealUid == '' &&
         (incoming().casa1Uid == '' || incoming().casa1Uid == request.auth.uid) &&
         (incoming().casaKalushaUid == '' || incoming().casaKalushaUid == request.auth.uid) &&
+        incoming().casaKalushaUid2 == '' &&
+        incoming().casaKalushaOnline2 == false &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         existsAfter(/databases/$(database)/documents/roomCodes/$(incoming().accessCode));
@@ -155,23 +163,34 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         (
-          // Action 1A: Claim Casa 1 slot
+          // Action 1A: Claim Casa 1 slot (1 device only)
           (
             existing().status == 'waiting' &&
             existing().casa1Uid == '' &&
+            !isCasaKalusha(existing(), request.auth.uid) &&
             incoming().casa1Uid == request.auth.uid &&
             incoming().casa1Online == true &&
             incoming().diff(existing()).affectedKeys().hasOnly(['casa1Uid', 'casa1Online', 'updatedAt'])
           ) ||
-          // Action 1B: Claim Casa Kalusha slot
+          // Action 1B-1: Claim Casa Kalusha slot 1 (anytime before finished)
           (
-            existing().status == 'waiting' &&
             existing().casaKalushaUid == '' &&
+            existing().casa1Uid != request.auth.uid &&
+            existing().casaKalushaUid2 != request.auth.uid &&
             incoming().casaKalushaUid == request.auth.uid &&
             incoming().casaKalushaOnline == true &&
             incoming().diff(existing()).affectedKeys().hasOnly(['casaKalushaUid', 'casaKalushaOnline', 'updatedAt'])
           ) ||
-          // Action 1C: Release own Casa 1 slot while waiting (if wrong house chosen)
+          // Action 1B-2: Claim Casa Kalusha slot 2 (anytime before finished)
+          (
+            existing().casaKalushaUid2 == '' &&
+            existing().casa1Uid != request.auth.uid &&
+            existing().casaKalushaUid != request.auth.uid &&
+            incoming().casaKalushaUid2 == request.auth.uid &&
+            incoming().casaKalushaOnline2 == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['casaKalushaUid2', 'casaKalushaOnline2', 'updatedAt'])
+          ) ||
+          // Action 1C: Release own Casa 1 slot while waiting
           (
             existing().status == 'waiting' &&
             existing().drawLocked == false &&
@@ -180,7 +199,7 @@ service cloud.firestore {
             incoming().casa1Online == false &&
             incoming().diff(existing()).affectedKeys().hasOnly(['casa1Uid', 'casa1Online', 'updatedAt'])
           ) ||
-          // Action 1D: Release own Casa Kalusha slot while waiting (if wrong house chosen)
+          // Action 1D-1: Release own Casa Kalusha slot 1 while waiting
           (
             existing().status == 'waiting' &&
             existing().drawLocked == false &&
@@ -189,23 +208,37 @@ service cloud.firestore {
             incoming().casaKalushaOnline == false &&
             incoming().diff(existing()).affectedKeys().hasOnly(['casaKalushaUid', 'casaKalushaOnline', 'updatedAt'])
           ) ||
+          // Action 1D-2: Release own Casa Kalusha slot 2 while waiting
+          (
+            existing().status == 'waiting' &&
+            existing().drawLocked == false &&
+            existing().casaKalushaUid2 == request.auth.uid &&
+            incoming().casaKalushaUid2 == '' &&
+            incoming().casaKalushaOnline2 == false &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['casaKalushaUid2', 'casaKalushaOnline2', 'updatedAt'])
+          ) ||
           // Action 2A: Casa 1 online presence heartbeat
           (
             existing().casa1Uid == request.auth.uid &&
             incoming().diff(existing()).affectedKeys().hasOnly(['casa1Online', 'updatedAt'])
           ) ||
-          // Action 2B: Casa Kalusha online presence heartbeat
+          // Action 2B-1: Casa Kalusha slot 1 online presence heartbeat
           (
             existing().casaKalushaUid == request.auth.uid &&
             incoming().diff(existing()).affectedKeys().hasOnly(['casaKalushaOnline', 'updatedAt'])
           ) ||
-          // Action 3: Organizer locks and starts the draw atomically
+          // Action 2B-2: Casa Kalusha slot 2 online presence heartbeat
+          (
+            existing().casaKalushaUid2 == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['casaKalushaOnline2', 'updatedAt'])
+          ) ||
+          // Action 3: Organizer locks and starts the draw atomically (requires Casa 1 + at least 1 Casa Kalusha device)
           (
             existing().organizerUid == request.auth.uid &&
             existing().status == 'waiting' &&
             existing().drawLocked == false &&
             existing().casa1Uid != '' &&
-            existing().casaKalushaUid != '' &&
+            (existing().casaKalushaUid != '' || existing().casaKalushaUid2 != '') &&
             incoming().drawLocked == true &&
             incoming().status == 'active' &&
             incoming().turnPhase == 'turn_ready' &&
@@ -219,7 +252,7 @@ service cloud.firestore {
               'currentTurnIndex', 'completedIds', 'activeRevealUid', 'updatedAt'
             ])
           ) ||
-          // Action 4: Current active house reveals current participant's assignment atomically
+          // Action 4: Current active house (either Casa Kalusha slot) reveals current participant's assignment atomically
           (
             existing().status == 'active' &&
             existing().drawLocked == true &&
@@ -229,14 +262,14 @@ service cloud.firestore {
             existing().currentTurnIndex < 8 &&
             (
               (houseForParticipant(existing().turnOrder[existing().currentTurnIndex]) == 'casa1' && existing().casa1Uid == request.auth.uid) ||
-              (houseForParticipant(existing().turnOrder[existing().currentTurnIndex]) == 'kalusha' && existing().casaKalushaUid == request.auth.uid)
+              (houseForParticipant(existing().turnOrder[existing().currentTurnIndex]) == 'kalusha' && isCasaKalusha(existing(), request.auth.uid))
             ) &&
             incoming().activeRevealUid == request.auth.uid &&
             incoming().turnPhase == 'revealed' &&
             getAfter(/databases/$(database)/documents/rooms/$(roomId)/sealedAssignments/$(existing().turnOrder[existing().currentTurnIndex])).data.revealedOnce == true &&
             incoming().diff(existing()).affectedKeys().hasOnly(['activeRevealUid', 'turnPhase', 'updatedAt'])
           ) ||
-          // Action 5: Revealing house hides result and advances turn atomically
+          // Action 5: Only the specific device holding activeRevealUid hides result and advances turn atomically
           (
             existing().status == 'active' &&
             existing().drawLocked == true &&
@@ -276,7 +309,7 @@ service cloud.firestore {
           isValidParticipantId(participantId) &&
           (
             (existing().houseId == 'casa1' && get(/databases/$(database)/documents/rooms/$(roomId)).data.casa1Uid == request.auth.uid) ||
-            (existing().houseId == 'kalusha' && get(/databases/$(database)/documents/rooms/$(roomId)).data.casaKalushaUid == request.auth.uid)
+            (existing().houseId == 'kalusha' && isCasaKalusha(get(/databases/$(database)/documents/rooms/$(roomId)).data, request.auth.uid))
           );
 
         allow list: if false;
@@ -312,7 +345,7 @@ service cloud.firestore {
           get(/databases/$(database)/documents/rooms/$(roomId)).data.turnOrder[get(/databases/$(database)/documents/rooms/$(roomId)).data.currentTurnIndex] == participantId &&
           (
             (existing().houseId == 'casa1' && get(/databases/$(database)/documents/rooms/$(roomId)).data.casa1Uid == request.auth.uid) ||
-            (existing().houseId == 'kalusha' && get(/databases/$(database)/documents/rooms/$(roomId)).data.casaKalushaUid == request.auth.uid)
+            (existing().houseId == 'kalusha' && isCasaKalusha(get(/databases/$(database)/documents/rooms/$(roomId)).data, request.auth.uid))
           ) &&
           (
             // Reveal once (false -> true) atomically with room.turnPhase == 'revealed'

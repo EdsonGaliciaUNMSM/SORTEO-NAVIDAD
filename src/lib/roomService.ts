@@ -6,6 +6,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {
+  isHouseMember,
   ROOM_DISPLAY_NAME,
   type HouseId,
   type ParticipantId,
@@ -50,8 +51,10 @@ export async function createRoom(organizerUid: string): Promise<{ roomId: string
       organizerUid,
       casa1Uid: '',
       casaKalushaUid: '',
+      casaKalushaUid2: '',
       casa1Online: false,
       casaKalushaOnline: false,
+      casaKalushaOnline2: false,
       status: 'waiting',
       turnPhase: 'idle',
       drawLocked: false,
@@ -89,27 +92,89 @@ export async function lookupRoomByCode(rawCode: string): Promise<{ roomId: strin
   }
 }
 
-export async function claimHouse(roomId: string, houseId: HouseId, uid: string): Promise<void> {
+export async function claimHouse(
+  roomId: string,
+  houseId: HouseId,
+  uid: string,
+  room: RoomDoc,
+): Promise<void> {
   const roomPath = `rooms/${roomId}`;
   try {
-    const updatePayload =
-      houseId === 'casa1'
-        ? { casa1Uid: uid, casa1Online: true, updatedAt: serverTimestamp() }
-        : { casaKalushaUid: uid, casaKalushaOnline: true, updatedAt: serverTimestamp() };
-    await updateDoc(doc(db, 'rooms', roomId), updatePayload);
+    if (houseId === 'casa1') {
+      if (room.casa1Uid === uid) return;
+      if (room.casa1Uid) {
+        throw new Error('Casa 1 ya está ocupada por otro celular.');
+      }
+      await updateDoc(doc(db, 'rooms', roomId), {
+        casa1Uid: uid,
+        casa1Online: true,
+        updatedAt: serverTimestamp(),
+      });
+      return;
+    }
+
+    // Casa Kalusha supports up to 2 simultaneous devices
+    if (room.casaKalushaUid === uid || room.casaKalushaUid2 === uid) {
+      return;
+    }
+    if (!room.casaKalushaUid) {
+      await updateDoc(doc(db, 'rooms', roomId), {
+        casaKalushaUid: uid,
+        casaKalushaOnline: true,
+        updatedAt: serverTimestamp(),
+      });
+      return;
+    }
+    if (!room.casaKalushaUid2) {
+      await updateDoc(doc(db, 'rooms', roomId), {
+        casaKalushaUid2: uid,
+        casaKalushaOnline2: true,
+        updatedAt: serverTimestamp(),
+      });
+      return;
+    }
+    throw new Error('Casa Kalusha ya tiene 2 celulares conectados.');
   } catch (error) {
+    if (error instanceof Error && error.message.includes('celulares')) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.UPDATE, roomPath);
   }
 }
 
-export async function releaseHouse(roomId: string, houseId: HouseId): Promise<void> {
+export async function releaseHouse(
+  roomId: string,
+  houseId: HouseId,
+  uid: string,
+  room: RoomDoc,
+): Promise<void> {
   const roomPath = `rooms/${roomId}`;
   try {
-    const updatePayload =
-      houseId === 'casa1'
-        ? { casa1Uid: '', casa1Online: false, updatedAt: serverTimestamp() }
-        : { casaKalushaUid: '', casaKalushaOnline: false, updatedAt: serverTimestamp() };
-    await updateDoc(doc(db, 'rooms', roomId), updatePayload);
+    if (houseId === 'casa1') {
+      await updateDoc(doc(db, 'rooms', roomId), {
+        casa1Uid: '',
+        casa1Online: false,
+        updatedAt: serverTimestamp(),
+      });
+      return;
+    }
+
+    if (room.casaKalushaUid === uid) {
+      await updateDoc(doc(db, 'rooms', roomId), {
+        casaKalushaUid: '',
+        casaKalushaOnline: false,
+        updatedAt: serverTimestamp(),
+      });
+      return;
+    }
+
+    if (room.casaKalushaUid2 === uid) {
+      await updateDoc(doc(db, 'rooms', roomId), {
+        casaKalushaUid2: '',
+        casaKalushaOnline2: false,
+        updatedAt: serverTimestamp(),
+      });
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, roomPath);
   }
@@ -119,16 +184,34 @@ export async function setHousePresence(
   roomId: string,
   houseId: HouseId,
   online: boolean,
+  uid: string,
+  room: RoomDoc,
 ): Promise<void> {
   const roomPath = `rooms/${roomId}`;
   try {
-    const updatePayload =
-      houseId === 'casa1'
-        ? { casa1Online: online, updatedAt: serverTimestamp() }
-        : { casaKalushaOnline: online, updatedAt: serverTimestamp() };
-    await updateDoc(doc(db, 'rooms', roomId), updatePayload);
+    if (houseId === 'casa1') {
+      await updateDoc(doc(db, 'rooms', roomId), {
+        casa1Online: online,
+        updatedAt: serverTimestamp(),
+      });
+      return;
+    }
+
+    if (room.casaKalushaUid === uid) {
+      await updateDoc(doc(db, 'rooms', roomId), {
+        casaKalushaOnline: online,
+        updatedAt: serverTimestamp(),
+      });
+      return;
+    }
+
+    if (room.casaKalushaUid2 === uid) {
+      await updateDoc(doc(db, 'rooms', roomId), {
+        casaKalushaOnline2: online,
+        updatedAt: serverTimestamp(),
+      });
+    }
   } catch (error) {
-    // Presence heartbeat failures on terminal state are benign; log quietly without crashing UI
     console.debug('Presence update skipped:', roomPath, error);
   }
 }
@@ -184,7 +267,14 @@ export async function completeServerTurn(
 
 export function getMyHouseInRoom(room: RoomDoc, uid: string | undefined): HouseId | null {
   if (!uid) return null;
-  if (room.casa1Uid === uid) return 'casa1';
-  if (room.casaKalushaUid === uid) return 'kalusha';
+  if (isHouseMember(room, 'casa1', uid)) return 'casa1';
+  if (isHouseMember(room, 'kalusha', uid)) return 'kalusha';
+  return null;
+}
+
+export function getMyKalushaSlot(room: RoomDoc, uid: string | undefined): 1 | 2 | null {
+  if (!uid) return null;
+  if (room.casaKalushaUid === uid) return 1;
+  if (room.casaKalushaUid2 === uid) return 2;
   return null;
 }

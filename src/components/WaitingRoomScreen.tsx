@@ -11,6 +11,7 @@ import {
 import { useState } from 'react';
 import {
   CASA_1_PARTICIPANTS,
+  getKalushaDeviceCount,
   KALUSHA_PARTICIPANTS,
   type HouseId,
   type RoomDoc,
@@ -20,6 +21,7 @@ interface WaitingRoomScreenProps {
   roomId: string;
   room: RoomDoc;
   myHouse: HouseId;
+  myKalushaSlot: 1 | 2 | null;
   isOrganizer: boolean;
   isBusy: boolean;
   errorMessage: string | null;
@@ -31,6 +33,7 @@ export function WaitingRoomScreen({
   roomId,
   room,
   myHouse,
+  myKalushaSlot,
   isOrganizer,
   isBusy,
   errorMessage,
@@ -40,7 +43,8 @@ export function WaitingRoomScreen({
   const [copiedLink, setCopiedLink] = useState(false);
 
   const casa1Connected = Boolean(room.casa1Uid);
-  const kalushaConnected = Boolean(room.casaKalushaUid);
+  const kalushaCount = getKalushaDeviceCount(room);
+  const kalushaConnected = kalushaCount > 0;
   const bothReady = casa1Connected && kalushaConnected;
   const readyCount = (casa1Connected ? 1 : 0) + (kalushaConnected ? 1 : 0);
 
@@ -90,9 +94,8 @@ export function WaitingRoomScreen({
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Left column: Readiness & Share Invite */}
         <div className="space-y-6 lg:col-span-5">
-          {/* Invite Card */}
           <div className="rounded-3xl border border-[#D4AF37]/20 bg-[#0D2218] p-6">
-            <p className="text-xs font-medium text-[#A7B8AF]">Código para compartir con la otra casa</p>
+            <p className="text-xs font-medium text-[#A7B8AF]">Código para compartir</p>
             <div className="mt-2 flex items-center justify-between gap-3">
               <span className="font-mono text-2xl font-semibold tracking-widest text-[#F3D26A] tabular-nums">
                 {room.accessCode}
@@ -116,12 +119,11 @@ export function WaitingRoomScreen({
               </button>
             </div>
             <p className="mt-3 text-xs leading-relaxed text-[#9FB1A7]">
-              Envía este código o el enlace al celular de la otra casa para sincronizar ambos
-              dispositivos en vivo.
+              Comparte este código o enlace con Casa Kalusha (acepta hasta 2 celulares distintos en
+              cualquier momento).
             </p>
           </div>
 
-          {/* House Connection Status */}
           <div className="rounded-3xl border border-[#D4AF37]/20 bg-[#0D2218] p-6">
             <h2 className="font-display text-xl font-semibold text-[#F8F5EE]">
               Estado de las dos casas
@@ -133,7 +135,7 @@ export function WaitingRoomScreen({
                   <p className="text-sm font-semibold text-[#F8F5EE]">
                     Casa 1 {myHouse === 'casa1' && '(Este celular)'}
                   </p>
-                  <p className="text-xs text-[#A7B8AF]">5 participantes</p>
+                  <p className="text-xs text-[#A7B8AF]">5 participantes · 1 celular</p>
                 </div>
                 <div className="flex items-center gap-2 text-xs font-medium">
                   {casa1Connected ? (
@@ -155,16 +157,21 @@ export function WaitingRoomScreen({
               <div className="flex items-center justify-between py-3.5">
                 <div>
                   <p className="text-sm font-semibold text-[#F8F5EE]">
-                    Casa Kalusha {myHouse === 'kalusha' && '(Este celular)'}
+                    Casa Kalusha{' '}
+                    {myHouse === 'kalusha' && myKalushaSlot
+                      ? `(Este celular · #${myKalushaSlot})`
+                      : ''}
                   </p>
-                  <p className="text-xs text-[#A7B8AF]">3 participantes</p>
+                  <p className="text-xs text-[#A7B8AF]">
+                    3 participantes · {kalushaCount} de 2 celulares
+                  </p>
                 </div>
                 <div className="flex items-center gap-2 text-xs font-medium">
                   {kalushaConnected ? (
                     <>
                       <CheckCircle2 className="h-4 w-4 text-emerald-400" aria-hidden="true" />
                       <span className="text-emerald-300">
-                        {room.casaKalushaOnline ? 'Conectada' : 'Registrada'}
+                        {kalushaCount === 2 ? '2/2 Conectados' : '1/2 Listo'}
                       </span>
                     </>
                   ) : (
@@ -198,11 +205,11 @@ export function WaitingRoomScreen({
                       </>
                     )}
                   </button>
-                  {!bothReady && (
-                    <p className="text-center text-xs text-[#A7B8AF]">
-                      El botón se habilitará automáticamente cuando ambas casas estén conectadas.
-                    </p>
-                  )}
+                  <p className="text-center text-xs text-[#A7B8AF]">
+                    {bothReady
+                      ? 'Listo para iniciar. El 2.º celular de Casa Kalusha puede unirse ahora o durante el sorteo.'
+                      : 'Necesitas al menos 1 celular conectado en Casa 1 y 1 en Casa Kalusha para iniciar.'}
+                  </p>
                 </div>
               ) : (
                 <div className="flex items-center gap-3 rounded-2xl border border-[#D4AF37]/15 bg-[#06140E]/60 p-4 text-xs leading-relaxed text-[#C9D3CD]">
@@ -210,7 +217,7 @@ export function WaitingRoomScreen({
                   <span>
                     {bothReady
                       ? 'Ambas casas están listas. Esperando a que el organizador inicie el sorteo...'
-                      : 'Esperando a que la otra casa ingrese y el organizador inicie el sorteo.'}
+                      : 'Esperando a que ambas casas tengan al menos un celular conectado.'}
                   </span>
                 </div>
               )}

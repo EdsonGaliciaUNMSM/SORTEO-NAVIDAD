@@ -5,7 +5,13 @@ import {
   generateInterleavedTurnOrder,
   validateAssignments,
 } from '../server/drawEngine.ts';
-import { PARTICIPANTS, type ParticipantId } from '../src/shared/participants.ts';
+import {
+  getKalushaDeviceCount,
+  isHouseMember,
+  PARTICIPANTS,
+  type ParticipantId,
+  type RoomDoc,
+} from '../src/shared/participants.ts';
 
 function runTests() {
   const seenAssignments = new Set<string>();
@@ -38,6 +44,33 @@ function runTests() {
 
   assert.ok(seenAssignments.size > 50, 'Draw should produce diverse random outcomes');
   assert.equal(startingHouses.size, 2, 'Turn order should randomize starting house');
+
+  // Verify 2-slot Casa Kalusha house membership isolation
+  const mockRoom: RoomDoc = {
+    name: 'AMIGO SECRETO FAMILIAR 2026',
+    accessCode: 'NAVI-2026',
+    organizerUid: 'uid-casa1',
+    casa1Uid: 'uid-casa1',
+    casaKalushaUid: 'uid-kalusha-1',
+    casaKalushaUid2: 'uid-kalusha-2',
+    casa1Online: true,
+    casaKalushaOnline: true,
+    casaKalushaOnline2: true,
+    status: 'active',
+    turnPhase: 'turn_ready',
+    drawLocked: true,
+    drawNonce: 'nonce_12345678',
+    turnOrder: ['raul', 'josef', 'tania', 'iker', 'leslie', 'reynali', 'mirena', 'edson'],
+    currentTurnIndex: 0,
+    completedIds: [],
+    activeRevealUid: '',
+  };
+  assert.equal(getKalushaDeviceCount(mockRoom), 2);
+  assert.equal(isHouseMember(mockRoom, 'casa1', 'uid-casa1'), true);
+  assert.equal(isHouseMember(mockRoom, 'casa1', 'uid-kalusha-1'), false);
+  assert.equal(isHouseMember(mockRoom, 'kalusha', 'uid-kalusha-1'), true);
+  assert.equal(isHouseMember(mockRoom, 'kalusha', 'uid-kalusha-2'), true);
+  assert.equal(isHouseMember(mockRoom, 'kalusha', 'uid-casa1'), false);
 
   // Verify AES-256-GCM sealing + tamper detection
   const draw = generateConstrainedDraw();
@@ -74,7 +107,7 @@ function runTests() {
   }
 
   console.log(
-    `All 1,000 constrained draw runs (${seenAssignments.size} unique), 500 turn-order runs, and AES-256-GCM tamper tests PASSED.`,
+    `All 1,000 constrained draw runs (${seenAssignments.size} unique), 500 turn-order runs, 2-slot Kalusha checks, and AES-256-GCM tamper tests PASSED.`,
   );
 }
 

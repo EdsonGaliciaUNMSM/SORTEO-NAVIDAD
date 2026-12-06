@@ -59,8 +59,10 @@ export interface RoomDoc {
   organizerUid: string;
   casa1Uid: string;
   casaKalushaUid: string;
+  casaKalushaUid2: string;
   casa1Online: boolean;
   casaKalushaOnline: boolean;
+  casaKalushaOnline2: boolean;
   status: RoomStatus;
   turnPhase: TurnPhase;
   drawLocked: boolean;
@@ -81,4 +83,16 @@ export function isValidParticipantId(id: string): id is ParticipantId {
 
 export function getParticipantById(id: string): Participant | undefined {
   return isValidParticipantId(id) ? PARTICIPANT_MAP[id] : undefined;
+}
+
+export function isHouseMember(room: RoomDoc, houseId: HouseId, uid: string): boolean {
+  if (!uid) return false;
+  if (houseId === 'casa1') {
+    return room.casa1Uid === uid;
+  }
+  return room.casaKalushaUid === uid || room.casaKalushaUid2 === uid;
+}
+
+export function getKalushaDeviceCount(room: RoomDoc): number {
+  return (room.casaKalushaUid ? 1 : 0) + (room.casaKalushaUid2 ? 1 : 0);
 }

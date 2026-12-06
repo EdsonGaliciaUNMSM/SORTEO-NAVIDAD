@@ -21,6 +21,7 @@ import {
 } from './server/firestoreRest.ts';
 import {
   getParticipantById,
+  isHouseMember,
   isValidParticipantId,
   PARTICIPANTS,
   type HouseId,
@@ -121,8 +122,11 @@ async function startServer() {
         res.status(409).json({ error: 'El sorteo ya fue generado y está bloqueado.' });
         return;
       }
-      if (!room.casa1Uid || !room.casaKalushaUid) {
-        res.status(409).json({ error: 'Ambas casas deben estar conectadas para iniciar.' });
+      const hasKalusha = Boolean(room.casaKalushaUid || room.casaKalushaUid2);
+      if (!room.casa1Uid || !hasKalusha) {
+        res.status(409).json({
+          error: 'Ambas casas deben tener al menos un celular conectado para iniciar.',
+        });
         return;
       }
 
@@ -250,10 +254,7 @@ async function startServer() {
       }
 
       const participant = getParticipantById(participantId)!;
-      const expectedHouseUid =
-        participant.houseId === 'casa1' ? room.casa1Uid : room.casaKalushaUid;
-
-      if (!expectedHouseUid || expectedHouseUid !== uid) {
+      if (!isHouseMember(room, participant.houseId, uid)) {
         res.status(403).json({
           error: 'Este turno pertenece a la otra casa. No puedes descubrir este resultado.',
         });

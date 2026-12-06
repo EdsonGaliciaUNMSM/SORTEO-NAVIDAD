@@ -1,6 +1,8 @@
-import { CheckCircle2, Home, Lock, Loader2 } from 'lucide-react';
+import { CheckCircle2, Home, Lock, Loader2, Smartphone } from 'lucide-react';
 import {
   CASA_1_PARTICIPANTS,
+  getKalushaDeviceCount,
+  isHouseMember,
   KALUSHA_PARTICIPANTS,
   type HouseId,
   type RoomDoc,
@@ -22,24 +24,35 @@ export function HouseSelectionScreen({
   onSelectHouse,
 }: HouseSelectionScreenProps) {
   const casa1TakenByOther = Boolean(room.casa1Uid && room.casa1Uid !== currentUid);
-  const casaKalushaTakenByOther = Boolean(
-    room.casaKalushaUid && room.casaKalushaUid !== currentUid,
-  );
   const casa1IsMine = room.casa1Uid === currentUid;
-  const casaKalushaIsMine = room.casaKalushaUid === currentUid;
+  const casa1LockedByDraw = room.status !== 'waiting' && !casa1IsMine;
+
+  const kalushaCount = getKalushaDeviceCount(room);
+  const kalushaIsMine = isHouseMember(room, 'kalusha', currentUid);
+  const kalushaFullByOthers = kalushaCount >= 2 && !kalushaIsMine;
+  const kalushaSlotLabel =
+    kalushaCount === 0
+      ? '0 / 2 celulares · Disponible'
+      : kalushaCount === 1
+        ? kalushaIsMine
+          ? 'Este celular (1 / 2)'
+          : '1 / 2 celulares · Cupo disponible (Celular 2)'
+        : kalushaIsMine
+          ? 'Este celular (2 / 2)'
+          : '2 / 2 celulares conectados';
 
   return (
     <section className="mx-auto w-full max-w-4xl px-4 py-6 sm:px-6 sm:py-10">
       <div className="text-center">
         <p className="text-xs font-medium tracking-wider text-[#E8C766]">
-          Sala {room.accessCode} · Paso 2 de 2
+          Sala {room.accessCode} · {room.status === 'active' ? 'Sorteo en curso' : 'Paso 2 de 2'}
         </p>
         <h1 className="mt-2 font-display text-3xl font-bold text-[#F8F5EE] sm:text-4xl">
           Selecciona tu casa
         </h1>
         <p className="mx-auto mt-2 max-w-xl text-sm text-[#C9D3CD]">
-          Elige la casa correspondiente a este celular. Cada dispositivo quedará vinculado de forma
-          segura para proteger la privacidad de su grupo.
+          Casa 1 usa 1 celular compartido. Casa Kalusha permite conectar hasta 2 celulares distintos
+          en cualquier momento del sorteo.
         </p>
       </div>
 
@@ -68,8 +81,8 @@ export function HouseSelectionScreen({
                     {casa1IsMine
                       ? 'Este celular'
                       : casa1TakenByOther
-                        ? 'Ya ocupada'
-                        : 'Disponible'}
+                        ? '1 / 1 celular ocupado'
+                        : '0 / 1 celular · Disponible'}
                   </p>
                 </div>
               </div>
@@ -96,7 +109,7 @@ export function HouseSelectionScreen({
 
           <button
             type="button"
-            disabled={isBusy || casa1TakenByOther}
+            disabled={isBusy || casa1TakenByOther || casa1LockedByDraw}
             onClick={() => onSelectHouse('casa1')}
             className="mt-6 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#D4AF37] px-5 py-3 text-sm font-bold text-[#06140E] transition-transform hover:bg-[#E2BE48] active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-[#193327] disabled:text-[#7D9186] whitespace-nowrap"
           >
@@ -104,6 +117,8 @@ export function HouseSelectionScreen({
               <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
             ) : casa1TakenByOther ? (
               'CASA 1 YA CONECTADA'
+            ) : casa1LockedByDraw ? (
+              'SORTEO YA INICIADO'
             ) : casa1IsMine ? (
               'CONTINUAR EN CASA 1'
             ) : (
@@ -112,30 +127,25 @@ export function HouseSelectionScreen({
           </button>
         </article>
 
-        {/* CASA KALUSHA */}
+        {/* CASA KALUSHA (Up to 2 devices) */}
         <article className="flex flex-col justify-between rounded-3xl border border-[#D4AF37]/20 bg-[#0D2218] p-6 sm:p-7">
           <div>
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#B91C1C]/20 text-[#FCA5A5]">
-                  <Home className="h-5 w-5" aria-hidden="true" />
+                  <Smartphone className="h-5 w-5" aria-hidden="true" />
                 </div>
                 <div>
                   <h2 className="font-display text-2xl font-bold text-[#F8F5EE]">CASA KALUSHA</h2>
                   <p className="text-xs text-[#A7B8AF]">
-                    3 participantes ·{' '}
-                    {casaKalushaIsMine
-                      ? 'Este celular'
-                      : casaKalushaTakenByOther
-                        ? 'Ya ocupada'
-                        : 'Disponible'}
+                    3 participantes · {kalushaSlotLabel}
                   </p>
                 </div>
               </div>
-              {casaKalushaTakenByOther && (
-                <Lock className="h-5 w-5 text-[#A7B8AF]" aria-label="Ocupada" />
+              {kalushaFullByOthers && (
+                <Lock className="h-5 w-5 text-[#A7B8AF]" aria-label="Completa" />
               )}
-              {casaKalushaIsMine && (
+              {kalushaIsMine && (
                 <CheckCircle2 className="h-5 w-5 text-emerald-400" aria-label="Tu casa" />
               )}
             </div>
@@ -155,16 +165,18 @@ export function HouseSelectionScreen({
 
           <button
             type="button"
-            disabled={isBusy || casaKalushaTakenByOther}
+            disabled={isBusy || kalushaFullByOthers}
             onClick={() => onSelectHouse('kalusha')}
             className="mt-6 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#D4AF37] px-5 py-3 text-sm font-bold text-[#06140E] transition-transform hover:bg-[#E2BE48] active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-[#193327] disabled:text-[#7D9186] whitespace-nowrap"
           >
             {isBusy ? (
               <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
-            ) : casaKalushaTakenByOther ? (
-              'CASA KALUSHA YA CONECTADA'
-            ) : casaKalushaIsMine ? (
+            ) : kalushaFullByOthers ? (
+              'CASA KALUSHA COMPLETA (2/2)'
+            ) : kalushaIsMine ? (
               'CONTINUAR EN CASA KALUSHA'
+            ) : kalushaCount === 1 ? (
+              'INGRESAR A CASA KALUSHA (CELULAR 2)'
             ) : (
               'INGRESAR COMO CASA KALUSHA'
             )}

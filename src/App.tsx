@@ -27,6 +27,7 @@ import {
   completeServerTurn,
   createRoom,
   getMyHouseInRoom,
+  getMyKalushaSlot,
   lookupRoomByCode,
   normalizeAccessCode,
   releaseHouse,
@@ -160,10 +161,11 @@ function SecretSantaApp() {
 
   // Sync house presence heartbeat cleanly
   const myHouse = room && user ? getMyHouseInRoom(room, user.uid) : null;
+  const myKalushaSlot = room && user ? getMyKalushaSlot(room, user.uid) : null;
   useEffect(() => {
-    if (!roomId || !myHouse || !room || room.status === 'finished') return;
-    void setHousePresence(roomId, myHouse, isOnline);
-  }, [roomId, myHouse, isOnline, room?.status]);
+    if (!roomId || !myHouse || !room || !user || room.status === 'finished') return;
+    void setHousePresence(roomId, myHouse, isOnline, user.uid, room);
+  }, [roomId, myHouse, isOnline, room?.status, user?.uid]);
 
   // Clear ephemeral reveal if room advances or resets remotely
   useEffect(() => {
@@ -254,10 +256,7 @@ function SecretSantaApp() {
     setErrorMessage(null);
     setIsBusy(true);
     try {
-      const currentOwner = houseId === 'casa1' ? room.casa1Uid : room.casaKalushaUid;
-      if (!currentOwner) {
-        await claimHouse(roomId, houseId, user.uid);
-      }
+      await claimHouse(roomId, houseId, user.uid, room);
       festiveChimes.playJoin();
     } catch (error) {
       setErrorMessage(
@@ -269,11 +268,11 @@ function SecretSantaApp() {
   }
 
   async function handleSwitchHouse() {
-    if (!room || !myHouse || !roomId || room.status !== 'waiting') return;
+    if (!room || !myHouse || !user || !roomId || room.status !== 'waiting') return;
     setErrorMessage(null);
     setIsBusy(true);
     try {
-      await releaseHouse(roomId, myHouse);
+      await releaseHouse(roomId, myHouse, user.uid, room);
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'No se pudo cambiar de casa.');
     } finally {
@@ -350,7 +349,14 @@ function SecretSantaApp() {
     updateUrlParams('', '');
   }
 
-  const myHouseLabel = myHouse === 'casa1' ? 'Casa 1' : myHouse === 'kalusha' ? 'Casa Kalusha' : null;
+  const myHouseLabel =
+    myHouse === 'casa1'
+      ? 'Casa 1'
+      : myHouse === 'kalusha'
+        ? myKalushaSlot === 2
+          ? 'Casa Kalusha (Cel. 2)'
+          : 'Casa Kalusha'
+        : null;
   const activeParticipant =
     room && room.status === 'active'
       ? getParticipantById(room.turnOrder[room.currentTurnIndex] ?? '')
@@ -405,6 +411,7 @@ function SecretSantaApp() {
             roomId={roomId}
             room={room}
             myHouse={myHouse}
+            myKalushaSlot={myKalushaSlot}
             isOrganizer={room.organizerUid === user.uid}
             isBusy={isBusy}
             errorMessage={errorMessage}
